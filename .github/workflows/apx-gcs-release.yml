@@ -210,7 +210,14 @@ jobs:
               echo "::error::ANDROID_KEYSTORE_DATA secret is not set: the release package can not be signed"
               exit 1
             fi
-            echo "::warning::ANDROID_KEYSTORE_DATA secret is not set: the package is not signed"
+            # A test package is signed with a key made here, for this build only: an unsigned
+            # package is not installed by Android. A package of another build is signed with
+            # another key, so the application is removed from the device before it is installed.
+            echo "::warning::ANDROID_KEYSTORE_DATA secret is not set: the package is signed with a test key of this build"
+            keytool -genkeypair -noprompt -keystore $RUNNER_TEMP/android.keystore -storetype PKCS12 \
+              -alias apxtest -storepass apxtest -keypass apxtest -keyalg RSA -keysize 2048 \
+              -validity 3650 -dname "CN=APX GCS test build"
+            echo "QT_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android.keystore" >> $GITHUB_ENV
             exit 0
           fi
           echo "$ANDROID_KEYSTORE_DATA" | base64 --decode > $RUNNER_TEMP/android.keystore
@@ -218,9 +225,10 @@ jobs:
 
       - name: Build package
         env:
-          QT_ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
-          QT_ANDROID_KEYSTORE_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          QT_ANDROID_KEYSTORE_KEY_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # of the test key where the secrets are not set, see Install KEYS
+          QT_ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS || 'apxtest' }}
+          QT_ANDROID_KEYSTORE_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'apxtest' }}
+          QT_ANDROID_KEYSTORE_KEY_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'apxtest' }}
           ANDROID_BUILD_DIR: ${{ env.BUILD_DIR }}
         run: |
           make android-package
