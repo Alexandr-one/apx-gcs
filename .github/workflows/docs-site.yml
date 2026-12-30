@@ -1,0 +1,83 @@
+name: Docs to site
+
+# Copies the Ground Control pages of this repository (docs/gcs) to the repository of the
+# documentation site and commits them there. The push starts the workflow of the site, which
+# builds and publishes it.
+#
+# Runs only in the repository named in `if` below, never in another copy of this one.
+#
+# Secret (Settings -> Secrets and variables -> Actions):
+#   DOCS_SITE_TOKEN  a fine-grained personal access token for the site repository alone,
+#                    with Contents: Read and write
+
+on:
+  push:
+    branches: [docs-site]
+    paths:
+      - "docs/gcs/**"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE_REPO: Alexandr-one/apx-gcs-docs-test
+  SITE_BRANCH: main
+  SITE_PATH: src/content/gcs
+
+jobs:
+  sync:
+    name: Copy pages to the site
+    if: github.repository == 'Alexandr-one/apx-gcs'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.DOCS_SITE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::The secret DOCS_SITE_TOKEN is not set: the pages can not be sent to $SITE_REPO"
+            exit 1
+          fi
+
+      - name: Checkout the pages
+        uses: actions/checkout@v4
+        with:
+          path: gcs
+
+      - name: Checkout the site
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SITE_REPO }}
+          ref: ${{ env.SITE_BRANCH }}
+          token: ${{ secrets.DOCS_SITE_TOKEN }}
+          path: site
+
+      - name: Copy
+        run: |
+          test -f gcs/docs/gcs/index.md
+          rsync -a --delete --exclude README.md gcs/docs/gcs/ "site/$SITE_PATH/"
+
+      - name: Commit and push
+        working-directory: site
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          git add -A "$SITE_PATH"
+          if git diff --cached --quiet; then
+            echo "::notice::The site already has these pages: nothing to commit"
+            exit 0
+          fi
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR_ID+$ACTOR@users.noreply.github.com"
+          title=$(printf '%s' "$SUBJECT" | head -n 1)
+          git commit -q -m "Ground Control pages from apx-gcs ${GITHUB_SHA::8}: ${title:-update}"
+          git push origin "HEAD:$SITE_BRANCH"
+          echo "::notice::Pushed $(git rev-parse --short HEAD) to $SITE_REPO"
